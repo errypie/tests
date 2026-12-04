@@ -1,5 +1,37 @@
 # Диагностика `gigacode --acp`
 
+## Главное (разобрано по коду gigacode 26.11.141)
+
+С версии 26.11 любой запуск `gigacode --acp` считается запуском из десктопа/IDE («managed»):
+собственный вход CLI **отключён**, учётные данные агент ждёт **от клиента через ACP**.
+`session/new` без них молча ждёт до 300 с (поэтому «нет ответа, таймаут 60 с»).
+
+Что передавать в `_meta` запроса `session/new` (а также `session/load` / `session/resume`):
+
+```json
+{"cwd": "...", "mcpServers": [],
+ "_meta": {"credentials": {"accessToken": "<токен>", "config": { ...config бэкенда... }, "pluginVersion": "26.11.164"}}}
+```
+
+- `accessToken` — токен, который десктоп получает по коду устройства (лежит в `~/.gigacode-desktop/*.json`);
+- `config` — JSON-конфигурация бэкенда (`chat.url`, `chat.models`, `infra`, `features`) с config-эндпоинта
+  (`bin/configUrl.txt` рядом с бинарём; публичный — `https://gigacode.ru/api/v2/config`);
+- `pluginVersion` — необязательно; `device_id` передавать не нужно, агент хранит свой.
+- Когда токен надо обновить, агент шлёт клиенту `session/requestCredentialsRefresh`,
+  клиент отвечает запросом `session/updateCredentials` с `{accessToken, config}`.
+- Лог агента по этому механизму: `acp-desktop.log` внутри `~/.gigacode` (или `$QWEN_HOME`).
+
+## 0. Проверка входа как у десктопа — `acp_desktop_auth.py`
+
+```bash
+python3 acp_desktop_auth.py
+python3 acp_desktop_auth.py --creds-file ~/.gigacode-desktop/<файл>.json --token-key <ключ>
+python3 acp_desktop_auth.py --config-url https://<корп-хост>/api/v2/config --save-config cfg.json
+```
+
+Токен на экран не выводится. В конце — «ИТОГ: РАБОТАЕТ» или место отказа.
+
+
 Скрипты для выяснения, почему запросы через ACP отклоняются и что агент ждёт в `authenticate`.
 Только стандартная библиотека Python 3.8+.
 
