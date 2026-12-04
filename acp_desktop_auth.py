@@ -12,8 +12,10 @@
       или {"encryptedCredentials": "iv.tag.data"}             (нужен env *ACP_ENC_KEY)
   * accessToken — печатные ASCII без пробелов; config — JSON-документ конфигурации бэкенда
     (chat.url, chat.models, infra, features …), тот, что отдаёт config-эндпоинт (bin/configUrl.txt);
-  * когда токен надо обновить, агент шлёт клиенту session/requestCredentialsRefresh,
-    клиент отвечает запросом session/updateCredentials с теми же полями;
+  * агент шлёт клиенту УВЕДОМЛЕНИЕ session/requestCredentialsRefresh (в т.ч. ещё до чтения
+    _meta из session/new), клиент отвечает УВЕДОМЛЕНИЕМ (без id!) session/updateCredentials
+    с {accessToken, config, pluginVersion}; запросом агент его не принимает (Method not found).
+    Поэтому скрипт публикует учётные данные сразу после initialize, как десктоп;
   * device_id агент держит сам (свой deviceStore), передавать его не нужно.
 
 Скрипт: берёт токен (и config, если есть) из ~/.gigacode-desktop/*.json, при необходимости
@@ -210,7 +212,8 @@ class Agent:
 
     def send(self, msg, quiet=False):
         line = json.dumps(msg, ensure_ascii=False)
-        log(">>", line if not quiet else line[:200] + "…")
+        shown = mask(line)  # маскируем ДО обрезки, иначе кусок токена попадёт на экран
+        log(">>", shown if not quiet else shown[:200] + "…")
         self.p.stdin.write((line + "\n").encode())
         self.p.stdin.flush()
 
@@ -278,6 +281,8 @@ def main():
     ap.add_argument("--prompt", default="Ответь одним словом: ok")
     ap.add_argument("--timeout", type=float, default=120)
     ap.add_argument("--save-config", help="сохранить полученный config в файл (без токена)")
+    ap.add_argument("--no-preload", action="store_true",
+                    help="не слать session/updateCredentials до session/new (только _meta + ответ на refresh)")
     a = ap.parse_args()
 
     print("== 1. Учётные данные десктопа")
@@ -324,9 +329,9 @@ def main():
     def on_request(m):
         meth = m.get("method")
         if meth == "session/requestCredentialsRefresh":
-            log("##", "агент просит обновить токен → session/updateCredentials")
-            r, e = ag.call("session/updateCredentials", creds, 60, quiet=True)
-            log("##", "updateCredentials: result={} error={}".format(r, e))
+            # агент обрабатывает session/updateCredentials ТОЛЬКО как уведомление (extNotification)
+            log("##", "агент просит учётные данные → уведомление session/updateCredentials")
+            ag.send({"jsonrpc": "2.0", "method": "session/updateCredentials", "params": creds}, quiet=True)
             if "id" in m:
                 ag.send({"jsonrpc": "2.0", "id": m["id"], "result": {}})
         elif meth == "session/request_permission":
@@ -345,6 +350,12 @@ def main():
         log("XX", "initialize: {}".format(err))
         return 2
     log("##", "authMethods={}".format(init.get("authMethods")))
+    # Агент запрашивает учётные данные ещё при подготовке сессии — раньше, чем читает _meta
+    # из session/new, — поэтому публикуем их заранее, как десктоп.
+    if not a.no_preload:
+        log("##", "публикую учётные данные заранее: уведомление session/updateCredentials")
+        ag.send({"jsonrpc": "2.0", "method": "session/updateCredentials", "params": creds}, quiet=True)
+        time.sleep(1)
 
     s, err = ag.call("session/new", {"cwd": a.cwd, "mcpServers": [], "_meta": meta}, a.timeout, quiet=True)
     if err:

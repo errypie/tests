@@ -17,8 +17,11 @@
 - `config` — JSON-конфигурация бэкенда (`chat.url`, `chat.models`, `infra`, `features`) с config-эндпоинта
   (`bin/configUrl.txt` рядом с бинарём; публичный — `https://gigacode.ru/api/v2/config`);
 - `pluginVersion` — необязательно; `device_id` передавать не нужно, агент хранит свой.
-- Когда токен надо обновить, агент шлёт клиенту `session/requestCredentialsRefresh`,
-  клиент отвечает запросом `session/updateCredentials` с `{accessToken, config}`.
+- Агент шлёт клиенту уведомление `session/requestCredentialsRefresh` (в том числе ещё ДО того,
+  как прочитает `_meta` из `session/new`), а клиент отвечает **уведомлением без `id`**
+  `session/updateCredentials` с `{accessToken, config, pluginVersion}`. Запросом (с `id`)
+  агент его не принимает: `Method not found`. Надёжнее всего публиковать учётные данные
+  уведомлением сразу после `initialize`, как делает десктоп.
 - Лог агента по этому механизму: `acp-desktop.log` внутри `~/.gigacode` (или `$QWEN_HOME`).
 
 ## 0. Проверка входа как у десктопа — `acp_desktop_auth.py`
